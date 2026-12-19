@@ -464,10 +464,25 @@
     }
 
     @media (max-width: 900px) {
-      :root { --board-size: min(85vw, 59vh, 504px); }
-      .trainer-shell { padding: 12px; align-items: flex-start; }
-      .trainer-layout { flex-direction: column; align-items: center; gap: 14px; }
-      .panel { width: var(--board-size); max-height: none; min-height: 0; }
+      .trainer-shell { padding: 0 0 16px; align-items: flex-start; }
+      .trainer-layout { flex-direction: column; align-items: stretch; gap: 10px; }
+      .board-col { width: 100%; }
+      .board-stage {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1 / 1;
+        min-width: 0;
+        min-height: 0;
+        border-radius: 0;
+      }
+      .panel {
+        width: 100%;
+        max-height: none;
+        min-height: 0;
+        border-radius: 0;
+        border-left: none;
+        border-right: none;
+      }
     }
   </style>
 </head>
@@ -1416,7 +1431,8 @@
 
     function scrollHistoryIntoView() {
       requestAnimationFrame(() => {
-        dom.panelBody.querySelector('.history-card')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        // Scroll only inside the side panel (never scroll the page away from the board on mobile)
+        dom.panelBody.scrollTop = dom.panelBody.scrollHeight;
       });
     }
 
