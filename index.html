@@ -1,0 +1,1654 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lichess Study Trainer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23262421'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23f0d9b5'%3E%E2%99%9E%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@lichess-org/chessground@10.5.0/assets/chessground.base.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@lichess-org/chessground@10.5.0/assets/chessground.brown.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@lichess-org/chessground@10.5.0/assets/chessground.cburnett.css" />
+  <style>
+    :root {
+      --bg-page: #161512;
+      --bg-surface: #262421;
+      --bg-elevated: #302e2c;
+      --bg-input: #1d1b19;
+      --border: #3c3934;
+      --border-subtle: #312f2b;
+      --text-primary: #e0ddd7;
+      --text-secondary: #a6a39e;
+      --text-muted: #7e7b76;
+      --lichess-green: #629924;
+      --lichess-green-bg: rgba(98, 153, 36, 0.16);
+      --lichess-blue: #3692e7;
+      --lichess-blue-bg: rgba(54, 146, 231, 0.14);
+      --lichess-red: #dc5555;
+      --lichess-red-bg: rgba(204, 51, 51, 0.16);
+      --lichess-amber: #d59120;
+      --lichess-amber-bg: rgba(213, 145, 32, 0.16);
+      --board-size: min(77vh, calc(100vw - 410px), 612px);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .trainer-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .trainer-layout {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      gap: 20px;
+      width: 100%;
+      max-width: 1120px;
+    }
+
+    /* Board */
+    .board-col {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .board-stage {
+      position: relative;
+      width: var(--board-size);
+      height: var(--board-size);
+      min-width: 280px;
+      min-height: 280px;
+      border-radius: 3px;
+      overflow: hidden;
+      background: #262421;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+    }
+
+    .board-stage .cg-wrap { width: 100%; height: 100%; }
+
+    /* Exact Lichess default brown squares (#f0d9b5 / #b58863) */
+    .board-stage cg-board {
+      background-color: #f0d9b5;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cg id='a'%3E%3Cg id='b'%3E%3Cg id='c'%3E%3Cg id='d'%3E%3Crect y='1' width='1' height='1' fill='%23b58863'/%3E%3Crect x='1' width='1' height='1' fill='%23b58863'/%3E%3C/g%3E%3Cuse x='2' href='%23d'/%3E%3C/g%3E%3Cuse x='4' href='%23c'/%3E%3C/g%3E%3Cuse y='2' href='%23b'/%3E%3C/g%3E%3Cuse y='4' href='%23a'/%3E%3C/svg%3E");
+    }
+
+    /* Exact Lichess inside-square coordinates */
+    .board-stage .cg-wrap coords {
+      font-family: 'Noto Sans', sans-serif;
+      font-weight: 700;
+      font-size: clamp(9px, 1.35vh, 12px);
+      opacity: 0.92;
+    }
+    .board-stage .cg-wrap coords.ranks {
+      top: 2px; left: auto; right: 3px; width: auto; height: 100%;
+      align-items: flex-end;
+    }
+    .board-stage .cg-wrap coords.ranks coord { transform: none; line-height: 1.2; }
+    .board-stage .cg-wrap coords.files {
+      bottom: 1px; left: 3px; width: 100%; height: auto;
+      text-transform: lowercase; text-align: left;
+    }
+    .board-stage .cg-wrap coords.files coord { line-height: 1.2; }
+    .board-stage .cg-wrap coords coord.coord-light { color: #b58863; }
+    .board-stage .cg-wrap coords coord.coord-dark { color: #f0d9b5; }
+
+    /* Lichess promotion overlay */
+    .promotion-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(22, 21, 18, 0.56);
+      z-index: 20;
+      cursor: pointer;
+    }
+    .promotion-square {
+      position: absolute;
+      width: 12.5%;
+      height: 12.5%;
+      border-radius: 50%;
+      background: #b0b0b0;
+      box-shadow: inset 0 0 25px 3px #808080;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-radius 0.12s ease, background 0.12s ease;
+    }
+    .promotion-square:hover {
+      border-radius: 0;
+      background: #d64f00;
+      box-shadow: inset 0 0 28px 3px #a83c00;
+    }
+    .promotion-square piece {
+      position: static;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background-size: 86%;
+      background-position: center;
+      background-repeat: no-repeat;
+      pointer-events: none;
+    }
+
+    /* Right Panel */
+    .panel {
+      width: 360px;
+      max-height: var(--board-size);
+      min-height: 440px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-section {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .panel-section:last-child { border-bottom: none; }
+
+    /* Inputs & Buttons */
+    .study-form { display: flex; gap: 8px; }
+    .study-input, .depth-input {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text-primary);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .study-input { flex: 1; min-width: 0; padding: 7px 10px; }
+    .depth-input { width: 110px; padding: 6px 8px; }
+    .study-input:focus, .depth-input:focus { border-color: var(--lichess-blue); }
+    .study-input::placeholder { color: var(--text-muted); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--bg-elevated);
+      border-color: var(--border);
+      color: var(--text-primary);
+    }
+    .btn-secondary:hover:not(:disabled) { background: #3b3835; border-color: #524e47; }
+    .btn-blue { background: #2b6cb0; color: #fff; }
+    .btn-blue:hover:not(:disabled) { background: var(--lichess-blue); }
+
+    /* Saved study list */
+    .study-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 8px;
+      max-height: 112px;
+      overflow-y: auto;
+    }
+    .study-list::-webkit-scrollbar, .panel-body::-webkit-scrollbar { width: 6px; }
+    .study-list::-webkit-scrollbar-thumb, .panel-body::-webkit-scrollbar-thumb {
+      background: #3d3a35;
+      border-radius: 3px;
+    }
+
+    .study-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      width: 100%;
+      padding: 5px 8px;
+      border: 1px solid transparent;
+      border-left: 2px solid transparent;
+      border-radius: 3px;
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .study-item:hover { background: var(--bg-elevated); color: var(--text-primary); }
+    .study-item.active {
+      background: #2b2925;
+      border-color: var(--border);
+      border-left-color: var(--lichess-green);
+      color: #fff;
+    }
+    .study-item-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      border: 1px solid #635f59;
+    }
+    .study-item-dot.white { background: #f0d9b5; }
+    .study-item-dot.black { background: #1a1917; }
+    .study-item-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+    .study-item-meta {
+      flex: 0 0 auto;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .study-item-meta.cached { color: #8fbc5a; }
+    .study-item-remove {
+      flex: 0 0 auto;
+      width: 16px;
+      height: 16px;
+      border: none;
+      border-radius: 2px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+    }
+    .study-item:hover .study-item-remove { opacity: 1; }
+    .study-item-remove:hover { background: rgba(220, 85, 85, 0.2); color: #ff9c9c; }
+
+    .study-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .study-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+    .progress-pill {
+      flex: 0 0 auto;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 3px;
+      padding: 1px 7px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    /* Controls */
+    .control-group { display: flex; align-items: center; gap: 10px; }
+    .control-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* Status & Actions */
+    .status-box { display: flex; flex-direction: column; gap: 8px; }
+    .turn-banner {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 11px;
+      border-radius: 3px;
+      background: var(--bg-elevated);
+      border-left: 3px solid var(--text-muted);
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .turn-banner.state-multi { background: var(--lichess-blue-bg); border-left-color: var(--lichess-blue); color: #d8ecff; }
+    .turn-banner.state-correct { background: var(--lichess-green-bg); border-left-color: var(--lichess-green); color: #d7f2b6; }
+    .turn-banner.state-wrong { background: var(--lichess-red-bg); border-left-color: var(--lichess-red); color: #ffd4d4; }
+    .turn-banner.state-info { background: var(--lichess-amber-bg); border-left-color: var(--lichess-amber); color: #ffe7bf; }
+
+    .found-moves { display: flex; flex-wrap: wrap; gap: 6px; }
+    .found-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--lichess-green-bg);
+      border: 1px solid rgba(98, 153, 36, 0.5);
+      color: #c8ec9e;
+    }
+
+    .actions-row { display: flex; gap: 8px; }
+    .actions-row .btn { flex: 1; }
+
+    .error-banner {
+      background: var(--lichess-red-bg);
+      border: 1px solid rgba(220, 85, 85, 0.45);
+      color: #ffd0d0;
+      padding: 9px 11px;
+      border-radius: 3px;
+      font-size: 13px;
+    }
+
+    /* Scrollable body: solution + previous moves */
+    .panel-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card {
+      flex-shrink: 0;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      background: #201e1b;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+    }
+    .card-header a {
+      color: var(--lichess-blue);
+      text-decoration: none;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 190px;
+    }
+    .card-header a:hover { text-decoration: underline; }
+    .card-content { padding: 9px 10px; }
+
+    .solution-card { border-color: rgba(98, 153, 36, 0.55); }
+    .solution-card .card-header {
+      background: rgba(98, 153, 36, 0.18);
+      color: #cdeea5;
+      border-bottom-color: rgba(98, 153, 36, 0.35);
+    }
+    .solution-item { padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+    .solution-item:first-child { padding-top: 0; }
+    .solution-item:last-child { padding-bottom: 0; border-bottom: none; }
+    .solution-move-line { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; color: #fff; }
+    .solution-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 2px;
+      background: var(--lichess-green-bg);
+      color: #b7e883;
+    }
+    .move-comment {
+      margin-top: 4px;
+      font-size: 13px;
+      color: #ccc8c0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .history-card { border-color: rgba(213, 145, 32, 0.4); }
+    .history-card .card-header {
+      background: rgba(213, 145, 32, 0.12);
+      color: #f0c980;
+      border-bottom-color: rgba(213, 145, 32, 0.25);
+    }
+    .history-list { display: flex; flex-direction: column; gap: 6px; }
+    .history-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; line-height: 1.5; }
+    .history-num { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .history-san { font-weight: 600; color: var(--text-primary); padding: 1px 4px; border-radius: 2px; }
+    .history-san.is-last { background: rgba(155, 199, 0, 0.24); color: #fff; }
+    .history-comment-block {
+      width: 100%;
+      margin: 2px 0 4px;
+      padding: 6px 8px;
+      background: #252320;
+      border-left: 2px solid #59554d;
+      border-radius: 0 3px 3px 0;
+      font-size: 12.5px;
+      color: #d0ccc4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .history-comment-block.is-last {
+      border-left-color: var(--lichess-amber);
+      background: #2a261f;
+      color: #ece6db;
+    }
+
+    @media (max-width: 900px) {
+      :root { --board-size: min(85vw, 59vh, 504px); }
+      .trainer-shell { padding: 12px; align-items: flex-start; }
+      .trainer-layout { flex-direction: column; align-items: center; gap: 14px; }
+      .panel { width: var(--board-size); max-height: none; min-height: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="trainer-shell">
+    <div class="trainer-layout">
+      <div class="board-col">
+        <div class="board-stage" id="board-stage">
+          <div id="board"></div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-section">
+          <form class="study-form" id="study-form">
+            <input id="study-url" class="study-input" type="text" placeholder="https://lichess.org/study/14bEfIUn" autocomplete="off" spellcheck="false" />
+            <button id="load-btn" class="btn btn-secondary" type="submit">Load</button>
+          </form>
+          <div class="study-list" id="study-list"></div>
+          <div class="study-meta" id="study-meta" style="display:none">
+            <span class="study-title" id="study-title"></span>
+            <span class="progress-pill" id="progress-pill"></span>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="control-group">
+            <label class="control-label" for="max-depth">Max depth</label>
+            <input id="max-depth" class="depth-input" type="number" min="1" max="200" placeholder="All moves" />
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <div class="status-box" id="status-box"></div>
+          <div class="actions-row" id="actions-row" style="display:none">
+            <button id="show-btn" class="btn btn-secondary" type="button">Show correct move</button>
+            <button id="next-btn" class="btn btn-blue" type="button" style="display:none">Next →</button>
+          </div>
+        </div>
+
+        <div class="panel-body" id="panel-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module">
+    import { Chessground } from 'https://esm.sh/@lichess-org/chessground@10.5.0';
+    import { Chess, normalizeMove } from 'https://esm.sh/chessops@0.15.2/chess';
+    import { chessgroundDests } from 'https://esm.sh/chessops@0.15.2/compat';
+    import { makeFen, parseFen } from 'https://esm.sh/chessops@0.15.2/fen';
+    import { parseComment, parsePgn, startingPosition } from 'https://esm.sh/chessops@0.15.2/pgn';
+    import { makeSanAndPlay, parseSan } from 'https://esm.sh/chessops@0.15.2/san';
+    import { isNormal } from 'https://esm.sh/chessops@0.15.2/types';
+    import { makeSquare, makeUci, parseSquare } from 'https://esm.sh/chessops@0.15.2/util';
+
+    // =========================================================================
+    // 1. Config & State
+    // =========================================================================
+    const PRESET_STUDIES = [
+      {
+        studyId: '14bEfIUn',
+        url: 'https://lichess.org/study/14bEfIUn',
+        studyName: '1.d4 repertoire << Jobava London by Bortnyk and Naroditsky',
+        defaultColor: 'white',
+      },
+      {
+        studyId: 'VoeqvZMf',
+        url: 'https://lichess.org/study/VoeqvZMf',
+        studyName: '1...c6 2...d5 repertoire << Caro + Slav',
+        defaultColor: 'black',
+      },
+    ];
+
+    const STUCK_DELAY_MS = 5000;
+    const DB_NAME = 'lichess-trainer';
+    const STORE_NAME = 'studies';
+    const STORAGE_URL_KEY = 'lichess-trainer:study-url';
+    const STORAGE_DEPTH_KEY = 'lichess-trainer:max-depth';
+    const STORAGE_ORDER_KEY = 'lichess-trainer:study-order';
+
+    const SOUND_URLS = {
+      move: 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/sound/standard/Move.mp3',
+      capture: 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/sound/standard/Capture.mp3',
+      error: 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/sound/standard/Error.mp3',
+      confirm: 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/sound/standard/Confirmation.mp3',
+    };
+
+    const NAG_GLYPHS = {
+      1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!',
+      10: '=', 13: '∞', 14: '⩲', 15: '⩱', 16: '±', 17: '∓',
+      18: '+-', 19: '-+', 22: '⨀', 32: '⟳', 36: '→', 40: '↑',
+      44: '=∞', 132: '⇄', 138: '⊕',
+    };
+
+    const state = {
+      studies: [],
+      study: null,
+      deck: [],
+      deckIndex: 0,
+      maxDepth: null,
+      loading: false,
+      error: null,
+      token: 0,
+      foundUcis: new Set(),
+      showHistory: false,
+      showSolution: false,
+      solved: false,
+      feedback: { kind: 'idle', text: '' },
+      wrongArrow: null,
+      stuckTimer: null,
+      transitionTimer: null,
+      wrongArrowTimer: null,
+      promoOverlay: null,
+    };
+
+    const dom = {
+      boardStage: document.getElementById('board-stage'),
+      board: document.getElementById('board'),
+      form: document.getElementById('study-form'),
+      urlInput: document.getElementById('study-url'),
+      loadBtn: document.getElementById('load-btn'),
+      studyList: document.getElementById('study-list'),
+      studyMeta: document.getElementById('study-meta'),
+      studyTitle: document.getElementById('study-title'),
+      progress: document.getElementById('progress-pill'),
+      depthInput: document.getElementById('max-depth'),
+      statusBox: document.getElementById('status-box'),
+      actionsRow: document.getElementById('actions-row'),
+      showBtn: document.getElementById('show-btn'),
+      nextBtn: document.getElementById('next-btn'),
+      panelBody: document.getElementById('panel-body'),
+    };
+
+    const soundCache = new Map();
+    function playSound(name) {
+      try {
+        let audio = soundCache.get(name);
+        if (!audio) {
+          audio = new Audio(SOUND_URLS[name]);
+          audio.preload = 'auto';
+          soundCache.set(name, audio);
+        }
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      } catch {}
+    }
+
+    // =========================================================================
+    // 2. IndexedDB Study Cache
+    // =========================================================================
+    function openDb() {
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      return new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains(STORE_NAME)) {
+              req.result.createObjectStore(STORE_NAME, { keyPath: 'studyId' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function readStudyOrder() {
+      try {
+        const raw = localStorage.getItem(STORAGE_ORDER_KEY);
+        if (!raw) return PRESET_STUDIES.map((s) => s.studyId);
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      } catch {}
+      return PRESET_STUDIES.map((s) => s.studyId);
+    }
+
+    function writeStudyOrder(ids) {
+      try { localStorage.setItem(STORAGE_ORDER_KEY, JSON.stringify(ids)); } catch {}
+    }
+
+    async function loadAllStudies() {
+      const db = await openDb();
+      const cachedMap = new Map();
+
+      if (db) {
+        const rows = await new Promise((resolve) => {
+          try {
+            const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          } catch { resolve([]); }
+        });
+        rows.forEach((row) => cachedMap.set(row.studyId, row));
+        db.close();
+      }
+
+      const hasSavedOrder = localStorage.getItem(STORAGE_ORDER_KEY) !== null;
+      const order = readStudyOrder();
+      const entries = new Map();
+
+      for (const preset of PRESET_STUDIES) {
+        if (cachedMap.has(preset.studyId)) {
+          entries.set(preset.studyId, cachedMap.get(preset.studyId));
+        } else if (!hasSavedOrder || order.includes(preset.studyId)) {
+          entries.set(preset.studyId, { ...preset, lastModified: null, cachedAt: null, pgn: null });
+        }
+      }
+      for (const [id, row] of cachedMap) {
+        if (!entries.has(id)) entries.set(id, row);
+      }
+
+      const ordered = [];
+      const seen = new Set();
+      for (const id of [...order, ...entries.keys()]) {
+        if (entries.has(id) && !seen.has(id)) {
+          ordered.push(entries.get(id));
+          seen.add(id);
+        }
+      }
+      writeStudyOrder(ordered.map((e) => e.studyId));
+      return ordered;
+    }
+
+    async function saveStudyEntry(entry) {
+      const db = await openDb();
+      if (db) {
+        await new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(entry);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch { resolve(); }
+        });
+        db.close();
+      }
+      const order = readStudyOrder();
+      if (!order.includes(entry.studyId)) {
+        order.push(entry.studyId);
+        writeStudyOrder(order);
+      }
+    }
+
+    async function deleteStudyEntry(studyId) {
+      const db = await openDb();
+      if (db) {
+        await new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).delete(studyId);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          } catch { resolve(); }
+        });
+        db.close();
+      }
+      writeStudyOrder(readStudyOrder().filter((id) => id !== studyId));
+    }
+
+    // =========================================================================
+    // 3. Lichess Study Fetch, PGN Parser & Deduplicator
+    // =========================================================================
+    function extractStudyId(input) {
+      const trimmed = (input || '').trim();
+      if (/^[a-zA-Z0-9]{8}$/.test(trimmed)) return trimmed;
+      const match = trimmed.match(/(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([a-zA-Z0-9]{8})(?:\/|\?|#|$)/i);
+      return match ? match[1] : null;
+    }
+
+    async function fetchStudyPgn(studyId, ifModifiedSince) {
+      const url = `https://lichess.org/api/study/${encodeURIComponent(studyId)}.pgn?comments=true&variations=true&clocks=false&source=true&orientation=true`;
+      const headers = ifModifiedSince ? { 'If-Modified-Since': ifModifiedSince } : {};
+      const res = await fetch(url, { headers, cache: 'no-store' });
+
+      if (res.status === 304) return { status: 'not-modified' };
+      if (res.status === 404) throw new Error('Study not found or private. Make sure the Lichess study is public.');
+      if (res.status === 429) throw new Error('Lichess rate limit reached. Wait a moment and try again.');
+      if (!res.ok) throw new Error(`Failed to fetch study from Lichess (HTTP ${res.status}).`);
+
+      const pgn = await res.text();
+      if (!pgn.trim()) throw new Error('Study PGN is empty.');
+      return { status: 'ok', pgn, lastModified: res.headers.get('Last-Modified') };
+    }
+
+    function formatNags(nags = []) {
+      return nags.map((n) => NAG_GLYPHS[n] || '').join('');
+    }
+
+    function parseRawComments(rawComments) {
+      if (!rawComments?.length) return { text: '', shapes: [] };
+      const texts = [];
+      const shapes = [];
+      for (const raw of rawComments) {
+        const parsed = parseComment(raw);
+        for (const s of parsed.shapes) {
+          const orig = makeSquare(s.from);
+          const dest = makeSquare(s.to);
+          shapes.push(orig === dest ? { orig, brush: s.color } : { orig, dest, brush: s.color });
+        }
+        const cleaned = parsed.text.replace(/\[%[a-zA-Z]+(?:\s+[^\]]*)?\]/g, '').replace(/\s+/g, ' ').trim();
+        if (cleaned) texts.push(cleaned);
+      }
+      return { text: texts.join('\n').trim(), shapes };
+    }
+
+    function dedupeStrings(list) {
+      const seen = new Set();
+      return list.reduce((out, item) => {
+        const t = (item || '').trim();
+        if (t && !seen.has(t.toLowerCase())) {
+          seen.add(t.toLowerCase());
+          out.push(t);
+        }
+        return out;
+      }, []);
+    }
+
+    function dedupeShapes(list) {
+      const seen = new Set();
+      return list.filter((s) => {
+        const key = `${s.orig}:${s.dest || ''}:${s.brush}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+
+    function displayMoveSquares(pos, move) {
+      const orig = makeSquare(move.from);
+      let dest = makeSquare(move.to);
+      const piece = pos.board.get(move.from);
+      const target = pos.board.get(move.to);
+      if (piece?.role === 'king' && target?.role === 'rook' && piece.color === target.color) {
+        const rank = piece.color === 'white' ? '1' : '8';
+        dest = move.to > move.from ? `g${rank}` : `c${rank}`;
+      }
+      return [orig, dest];
+    }
+
+    function parseStudyPgn(studyId, pgn) {
+      const games = parsePgn(pgn);
+      let studyName = `Study ${studyId}`;
+      let whiteCount = 0;
+      let blackCount = 0;
+      for (const game of games) {
+        const sName = game.headers.get('StudyName');
+        if (sName && studyName === `Study ${studyId}`) studyName = sName;
+        if (game.headers.get('Orientation')?.toLowerCase() === 'black') blackCount++;
+        else whiteCount++;
+      }
+      return { studyId, studyName, defaultColor: blackCount > whiteCount ? 'black' : 'white', games };
+    }
+
+    function scoreHistory(history, startingComment) {
+      const last = history[history.length - 1];
+      let score = (last?.comment ? 1000 + Math.min(last.comment.length, 300) : 0) + (startingComment ? 100 : 0);
+      for (const m of history) if (m.comment) score += 50;
+      return score - history.length;
+    }
+
+    function collectLegalChildren(node, pos) {
+      const items = [];
+      for (const child of node.children) {
+        const parsedMove = parseSan(pos, child.data.san);
+        if (!parsedMove || !isNormal(parsedMove)) continue;
+        const move = normalizeMove(pos, parsedMove);
+        if (!isNormal(move)) continue;
+
+        const nextPos = pos.clone();
+        const arrow = displayMoveSquares(pos, move);
+        const san = makeSanAndPlay(nextPos, move);
+        const starting = parseRawComments(child.data.startingComments);
+        const comments = parseRawComments(child.data.comments);
+
+        items.push({
+          child,
+          move,
+          uci: makeUci(move),
+          arrow,
+          san,
+          nextPos,
+          startingText: starting.text,
+          commentText: comments.text,
+          shapes: comments.shapes,
+          nags: child.data.nags || [],
+        });
+      }
+      return items;
+    }
+
+    function mergePositionIntoMap(builders, pos, history, ply, legalChildren, meta) {
+      const epdKey = makeFen(pos.toSetup(), { epd: true });
+      const lastHist = history[history.length - 1];
+      const lastMove = lastHist ? [lastHist.from, lastHist.to] : undefined;
+      const startComment = ply === 0
+        ? dedupeStrings([meta.gameStartComment, legalChildren[0]?.startingText]).join('\n')
+        : (legalChildren[0]?.startingText || '');
+
+      const histCopy = history.slice();
+      const histScore = scoreHistory(histCopy, startComment);
+      const posComment = lastHist?.comment || startComment;
+      const posShapes = lastHist?.shapes || [];
+
+      let b = builders.get(epdKey);
+      if (!b) {
+        b = {
+          id: epdKey,
+          fen: makeFen(pos.toSetup()),
+          turn: pos.turn,
+          minMoveNumber: pos.fullmoves,
+          lastMove,
+          chapterName: meta.chapterName,
+          chapterUrl: meta.chapterUrl,
+          startingComment: startComment,
+          history: histCopy,
+          historyScore: histScore,
+          positionComments: posComment ? [posComment] : [],
+          positionShapes: [...posShapes],
+          correctMovesMap: new Map(),
+        };
+        builders.set(epdKey, b);
+      } else {
+        if (pos.fullmoves < b.minMoveNumber) b.minMoveNumber = pos.fullmoves;
+        if (histScore > b.historyScore) {
+          Object.assign(b, {
+            history: histCopy,
+            historyScore: histScore,
+            fen: makeFen(pos.toSetup()),
+            lastMove,
+            chapterName: meta.chapterName,
+            chapterUrl: meta.chapterUrl,
+            startingComment: startComment,
+          });
+        }
+        if (posComment) b.positionComments.push(posComment);
+        if (posShapes.length) b.positionShapes.push(...posShapes);
+      }
+
+      for (const item of legalChildren) {
+        const existing = b.correctMovesMap.get(item.uci);
+        if (!existing) {
+          b.correctMovesMap.set(item.uci, {
+            uci: item.uci,
+            arrow: item.arrow,
+            san: item.san,
+            nags: [...item.nags],
+            comments: item.commentText ? [item.commentText] : [],
+            shapes: [...item.shapes],
+          });
+        } else {
+          if (item.commentText) existing.comments.push(item.commentText);
+          if (item.shapes.length) existing.shapes.push(...item.shapes);
+          if (!existing.nags.length && item.nags.length) existing.nags = [...item.nags];
+        }
+      }
+    }
+
+    function extractDrillPositions(study, maxDepth) {
+      const limit = maxDepth && maxDepth > 0 ? maxDepth : null;
+      const builders = new Map();
+
+      for (const game of study.games) {
+        const startRes = startingPosition(game.headers);
+        if (startRes.isErr) continue;
+
+        const meta = {
+          color: game.headers.get('Orientation')?.toLowerCase() === 'black' ? 'black' : 'white',
+          chapterName: game.headers.get('ChapterName') || game.headers.get('Event') || 'Chapter',
+          chapterUrl: game.headers.get('ChapterURL'),
+          gameStartComment: parseRawComments(game.comments).text,
+        };
+
+        const walkNode = (node, pos, history, ply) => {
+          if (!node.children.length || (limit !== null && pos.fullmoves > limit)) return;
+          const legalChildren = collectLegalChildren(node, pos);
+          if (!legalChildren.length) return;
+
+          if (pos.turn === meta.color) {
+            mergePositionIntoMap(builders, pos, history, ply, legalChildren, meta);
+          }
+
+          for (const item of legalChildren) {
+            const nextHist = [...history, {
+              ply: ply + 1,
+              moveNumber: pos.fullmoves,
+              turn: pos.turn,
+              san: item.san,
+              from: item.arrow[0],
+              to: item.arrow[1],
+              nags: item.nags,
+              comment: item.commentText,
+              shapes: item.shapes,
+            }];
+            walkNode(item.child, item.nextPos, nextHist, ply + 1);
+          }
+        };
+
+        walkNode(game.moves, startRes.value, [], 0);
+      }
+
+      return Array.from(builders.values())
+        .map((b) => ({
+          ...b,
+          positionComments: dedupeStrings(b.positionComments),
+          positionShapes: dedupeShapes(b.positionShapes),
+          correctMoves: Array.from(b.correctMovesMap.values()).map((cm) => ({
+            ...cm,
+            comments: dedupeStrings(cm.comments),
+            shapes: dedupeShapes(cm.shapes),
+          })),
+        }))
+        .filter((p) => p.correctMoves.length > 0);
+    }
+
+    function shuffle(items) {
+      const arr = items.slice();
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function parseChess(fen) {
+      const setup = parseFen(fen);
+      if (setup.isErr) return null;
+      const res = Chess.fromSetup(setup.value);
+      return res.isErr ? null : res.value;
+    }
+
+    function resolveUserMove(fen, orig, dest, promotion) {
+      const pos = parseChess(fen);
+      if (!pos) return null;
+      const from = parseSquare(orig);
+      const to = parseSquare(dest);
+      if (from === undefined || to === undefined) return null;
+
+      const move = normalizeMove(pos, promotion ? { from, to, promotion } : { from, to });
+      if (!isNormal(move) || !pos.isLegal(move)) return null;
+
+      const moved = pos.board.get(move.from);
+      const target = pos.board.get(move.to);
+      const isCastle = moved?.role === 'king' && target?.role === 'rook' && moved.color === target.color;
+      const isEp = moved?.role === 'pawn' && pos.epSquare !== undefined && move.to === pos.epSquare;
+      const isCapture = (Boolean(target) && !isCastle) || isEp;
+
+      const uci = makeUci(move);
+      const san = makeSanAndPlay(pos, move);
+      return { uci, san, nextFen: makeFen(pos.toSetup()), isCapture };
+    }
+
+    function isPromotionMove(fen, orig, dest) {
+      const pos = parseChess(fen);
+      if (!pos) return false;
+      const from = parseSquare(orig);
+      const to = parseSquare(dest);
+      if (from === undefined || to === undefined) return false;
+      const piece = pos.board.get(from);
+      if (piece?.role !== 'pawn') return false;
+      const lastRank = piece.color === 'white' ? '8' : '1';
+      return dest[1] === lastRank && pos.isLegal({ from, to, promotion: 'queen' });
+    }
+
+    // =========================================================================
+    // 4. Board & Promotion Overlay
+    // =========================================================================
+    const cg = Chessground(dom.board, {
+      fen: 'start',
+      orientation: 'white',
+      coordinates: true,
+      ranksPosition: 'right',
+      autoCastle: true,
+      highlight: { lastMove: true, check: true },
+      animation: { enabled: true, duration: 180 },
+      movable: {
+        free: false,
+        color: undefined,
+        showDests: true,
+        rookCastle: true,
+        events: { after: (orig, dest) => handleBoardMove(orig, dest) },
+      },
+      draggable: { enabled: true, showGhost: true },
+      selectable: { enabled: true },
+      drawable: { enabled: true, visible: true, eraseOnMovablePieceClick: true },
+    });
+
+    function currentPosition() {
+      return state.deck[state.deckIndex] || null;
+    }
+
+    function updateAutoShapes(pos) {
+      const shapes = [];
+      if (state.showHistory && pos.positionShapes.length) shapes.push(...pos.positionShapes);
+      for (const cm of pos.correctMoves) {
+        if (state.foundUcis.has(cm.uci)) {
+          shapes.push({ orig: cm.arrow[0], dest: cm.arrow[1], brush: 'paleGreen' });
+        }
+      }
+      if (state.showSolution) {
+        for (const cm of pos.correctMoves) {
+          if (!state.foundUcis.has(cm.uci)) {
+            shapes.push({ orig: cm.arrow[0], dest: cm.arrow[1], brush: 'green' });
+          }
+          if (cm.shapes.length) shapes.push(...cm.shapes);
+        }
+      }
+      if (state.wrongArrow) shapes.push(state.wrongArrow);
+      cg.setAutoShapes(shapes);
+    }
+
+    function syncBoard(pos, interactive) {
+      const chess = parseChess(pos.fen);
+      if (!chess) return;
+      cg.set({
+        fen: pos.fen,
+        orientation: pos.turn,
+        turnColor: pos.turn,
+        check: chess.isCheck() ? pos.turn : false,
+        lastMove: pos.lastMove,
+        movable: {
+          free: false,
+          color: interactive ? pos.turn : undefined,
+          dests: interactive ? chessgroundDests(chess) : new Map(),
+          showDests: true,
+          rookCastle: true,
+        },
+      });
+      updateAutoShapes(pos);
+    }
+
+    function removePromotionOverlay() {
+      if (state.promoOverlay) {
+        state.promoOverlay.remove();
+        state.promoOverlay = null;
+      }
+    }
+
+    function openPromotionPicker(pos, orig, dest) {
+      removePromotionOverlay();
+      const fileIndex = dest.charCodeAt(0) - 'a'.charCodeAt(0);
+      const leftPct = (pos.turn === 'white' ? fileIndex : 7 - fileIndex) * 12.5;
+      const overlay = document.createElement('div');
+      overlay.className = 'promotion-overlay cg-wrap';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) {
+          removePromotionOverlay();
+          if (!state.solved) syncBoard(pos, true);
+        }
+      });
+
+      ['queen', 'knight', 'rook', 'bishop'].forEach((role, idx) => {
+        const sq = document.createElement('div');
+        sq.className = 'promotion-square';
+        sq.style.left = `${leftPct}%`;
+        sq.style.top = `${idx * 12.5}%`;
+        sq.innerHTML = `<piece class="${role} ${pos.turn}"></piece>`;
+        sq.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removePromotionOverlay();
+          submitMove(pos, orig, dest, role);
+        });
+        overlay.appendChild(sq);
+      });
+
+      state.promoOverlay = overlay;
+      dom.boardStage.appendChild(overlay);
+    }
+
+    // =========================================================================
+    // 5. Trainer Flow
+    // =========================================================================
+    function clearTimers() {
+      clearTimeout(state.stuckTimer);
+      clearTimeout(state.transitionTimer);
+      clearTimeout(state.wrongArrowTimer);
+      state.stuckTimer = state.transitionTimer = state.wrongArrowTimer = null;
+    }
+
+    function startStuckTimer() {
+      clearTimeout(state.stuckTimer);
+      state.stuckTimer = null;
+      if (state.showHistory || state.solved) return;
+      const token = state.token;
+      state.stuckTimer = setTimeout(() => {
+        if (token !== state.token || state.solved) return;
+        state.showHistory = true;
+        const pos = currentPosition();
+        if (pos) updateAutoShapes(pos);
+        renderPanel();
+        scrollHistoryIntoView();
+      }, STUCK_DELAY_MS);
+    }
+
+    function loadCurrentPosition(initialFeedback) {
+      const pos = currentPosition();
+      if (!pos) return;
+      clearTimers();
+      removePromotionOverlay();
+      state.token++;
+      state.foundUcis.clear();
+      state.showHistory = false;
+      state.showSolution = false;
+      state.solved = false;
+      state.wrongArrow = null;
+      state.feedback = initialFeedback || { kind: 'idle', text: '' };
+      syncBoard(pos, true);
+      startStuckTimer();
+      renderPanel();
+    }
+
+    function rebuildDeck(initialFeedback) {
+      if (!state.study) return;
+      clearTimers();
+      removePromotionOverlay();
+      state.deck = shuffle(extractDrillPositions(state.study, state.maxDepth));
+      state.deckIndex = 0;
+
+      if (!state.deck.length) {
+        state.token++;
+        cg.set({
+          fen: 'start',
+          orientation: state.study.defaultColor,
+          lastMove: undefined,
+          check: false,
+          movable: { color: undefined, dests: new Map() },
+          drawable: { autoShapes: [] },
+        });
+        renderPanel();
+        return;
+      }
+      loadCurrentPosition(initialFeedback);
+    }
+
+    function advancePosition() {
+      if (!state.deck.length) return;
+      const prevId = currentPosition()?.id;
+      let wrapped = false;
+
+      if (state.deckIndex + 1 < state.deck.length) {
+        state.deckIndex++;
+      } else {
+        state.deck = shuffle(state.deck);
+        if (state.deck.length > 1 && state.deck[0].id === prevId) {
+          const swapIdx = 1 + Math.floor(Math.random() * (state.deck.length - 1));
+          [state.deck[0], state.deck[swapIdx]] = [state.deck[swapIdx], state.deck[0]];
+        }
+        state.deckIndex = 0;
+        wrapped = true;
+      }
+      loadCurrentPosition(wrapped ? { kind: 'info', text: 'Round complete — positions reshuffled!' } : undefined);
+    }
+
+    function handleBoardMove(orig, dest) {
+      const pos = currentPosition();
+      if (!pos || state.solved) return;
+      if (isPromotionMove(pos.fen, orig, dest)) {
+        openPromotionPicker(pos, orig, dest);
+      } else {
+        submitMove(pos, orig, dest);
+      }
+    }
+
+    function submitMove(pos, orig, dest, promotion) {
+      const resolved = resolveUserMove(pos.fen, orig, dest, promotion);
+      if (!resolved) return syncBoard(pos, true);
+
+      const match = pos.correctMoves.find((cm) => cm.uci === resolved.uci);
+      if (!match) {
+        playSound('error');
+        const wasHidden = !state.showHistory;
+        state.showHistory = true;
+        clearTimeout(state.stuckTimer);
+        state.stuckTimer = null;
+        state.wrongArrow = { orig, dest, brush: 'red' };
+        state.feedback = { kind: 'wrong', text: `Incorrect: ${resolved.san}` };
+        syncBoard(pos, true);
+        renderPanel();
+        if (wasHidden) scrollHistoryIntoView();
+
+        const token = state.token;
+        clearTimeout(state.wrongArrowTimer);
+        state.wrongArrowTimer = setTimeout(() => {
+          if (token !== state.token) return;
+          state.wrongArrow = null;
+          updateAutoShapes(pos);
+        }, 750);
+        return;
+      }
+
+      state.wrongArrow = null;
+      if (state.foundUcis.has(match.uci)) {
+        const left = pos.correctMoves.length - state.foundUcis.size;
+        playSound('move');
+        state.feedback = { kind: 'info', text: `Already found ${match.san} — find ${left} more ${left === 1 ? 'move' : 'moves'}.` };
+        syncBoard(pos, true);
+        renderPanel();
+        return;
+      }
+
+      state.foundUcis.add(match.uci);
+      playSound(resolved.isCapture ? 'capture' : 'move');
+
+      const nextChess = parseChess(resolved.nextFen);
+      const nextTurn = pos.turn === 'white' ? 'black' : 'white';
+      cg.set({
+        fen: resolved.nextFen,
+        lastMove: [orig, dest],
+        check: nextChess?.isCheck() ? nextTurn : false,
+        movable: { color: undefined, dests: new Map() },
+      });
+
+      const total = pos.correctMoves.length;
+      const found = state.foundUcis.size;
+      const token = state.token;
+
+      if (found < total) {
+        const left = total - found;
+        state.feedback = { kind: 'correct', text: `Found ${match.san} (${found}/${total}) — find ${left} more ${left === 1 ? 'move' : 'moves'}!` };
+        renderPanel();
+        if (!state.showHistory) startStuckTimer();
+        state.transitionTimer = setTimeout(() => {
+          if (token === state.token) syncBoard(pos, true);
+        }, 460);
+        return;
+      }
+
+      state.solved = true;
+      clearTimeout(state.stuckTimer);
+      state.stuckTimer = null;
+      if (total > 1) playSound('confirm');
+      state.feedback = {
+        kind: 'correct',
+        text: total > 1 ? `All ${total} moves found!` : `Correct: ${match.san}${formatNags(match.nags)}`,
+      };
+      cg.setAutoShapes([]);
+      renderPanel();
+      state.transitionTimer = setTimeout(() => {
+        if (token === state.token) advancePosition();
+      }, 620);
+    }
+
+    function revealSolution() {
+      const pos = currentPosition();
+      if (!pos) return;
+      state.showSolution = true;
+      state.showHistory = true;
+      clearTimeout(state.stuckTimer);
+      state.stuckTimer = null;
+      updateAutoShapes(pos);
+      renderPanel();
+    }
+
+    async function loadStudy(rawInput, mode) {
+      const studyId = extractStudyId(rawInput);
+      if (!studyId) {
+        state.error = 'Enter a valid public Lichess study link (e.g. https://lichess.org/study/14bEfIUn).';
+        return renderPanel();
+      }
+
+      const url = `https://lichess.org/study/${studyId}`;
+      const cached = state.studies.find((s) => s.studyId === studyId);
+
+      if (mode === 'prefer-cache' && cached?.pgn) {
+        state.error = null;
+        if (state.study?.studyId === studyId) return;
+        activateStudy(parseStudyPgn(studyId, cached.pgn), url);
+        return;
+      }
+
+      const checkingActive = mode === 'check-update' && Boolean(cached?.pgn) && state.study?.studyId === studyId;
+      state.error = null;
+      dom.loadBtn.disabled = true;
+      dom.loadBtn.textContent = cached?.pgn ? 'Checking…' : 'Loading…';
+
+      if (!checkingActive) {
+        clearTimers();
+        removePromotionOverlay();
+        state.loading = true;
+        renderPanel();
+      }
+
+      try {
+        const result = await fetchStudyPgn(studyId, mode === 'check-update' && cached?.pgn ? cached.lastModified : null);
+        state.loading = false;
+        dom.loadBtn.disabled = false;
+        dom.loadBtn.textContent = 'Load';
+
+        if (result.status === 'not-modified' && cached?.pgn) {
+          if (state.study?.studyId === studyId) {
+            state.feedback = { kind: 'info', text: 'Cached study is already up to date.' };
+            renderPanel();
+          } else {
+            activateStudy(parseStudyPgn(studyId, cached.pgn), url, { kind: 'info', text: 'Loaded from cache (up to date).' });
+          }
+          return;
+        }
+
+        const parsed = parseStudyPgn(studyId, result.pgn);
+        const entry = {
+          studyId,
+          url,
+          studyName: parsed.studyName,
+          defaultColor: parsed.defaultColor,
+          lastModified: result.lastModified,
+          cachedAt: Date.now(),
+          pgn: result.pgn,
+        };
+        await saveStudyEntry(entry);
+        const idx = state.studies.findIndex((s) => s.studyId === studyId);
+        if (idx >= 0) state.studies[idx] = entry;
+        else state.studies.push(entry);
+
+        activateStudy(parsed, url, cached?.pgn ? { kind: 'info', text: 'Study updated from Lichess.' } : undefined);
+      } catch (err) {
+        state.loading = false;
+        dom.loadBtn.disabled = false;
+        dom.loadBtn.textContent = 'Load';
+        const msg = err instanceof Error ? err.message : 'Failed to load study.';
+        if (checkingActive) state.feedback = { kind: 'wrong', text: msg };
+        else state.error = msg;
+        renderPanel();
+      }
+    }
+
+    function activateStudy(parsed, url, initialFeedback) {
+      state.study = parsed;
+      localStorage.setItem(STORAGE_URL_KEY, url);
+      renderStudyList();
+      rebuildDeck(initialFeedback);
+    }
+
+    // =========================================================================
+    // 6. UI Rendering
+    // =========================================================================
+    function esc(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function formatShortDate(httpDate) {
+      if (!httpDate) return 'cached';
+      const d = new Date(httpDate);
+      return Number.isNaN(d.getTime()) ? 'cached' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    }
+
+    function scrollHistoryIntoView() {
+      requestAnimationFrame(() => {
+        dom.panelBody.querySelector('.history-card')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      });
+    }
+
+    function renderStudyList() {
+      if (!state.studies.length) {
+        dom.studyList.style.display = 'none';
+        dom.studyList.innerHTML = '';
+        return;
+      }
+
+      dom.studyList.style.display = 'flex';
+      const activeId = state.study?.studyId;
+      dom.studyList.innerHTML = state.studies.map((entry) => {
+        const isCached = Boolean(entry.pgn);
+        const meta = isCached ? formatShortDate(entry.lastModified) : 'fetch';
+        const tip = entry.lastModified ? `${entry.studyName}\nLast updated: ${entry.lastModified}` : entry.studyName;
+        return `
+          <div class="study-item${entry.studyId === activeId ? ' active' : ''}" data-id="${esc(entry.studyId)}" title="${esc(tip)}" role="button" tabindex="0">
+            <span class="study-item-dot ${entry.defaultColor}"></span>
+            <span class="study-item-name">${esc(entry.studyName)}</span>
+            <span class="study-item-meta${isCached ? ' cached' : ''}">${esc(meta)}</span>
+            <button type="button" class="study-item-remove" data-remove="${esc(entry.studyId)}" title="Remove" aria-label="Remove">×</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderHistoryCard(pos) {
+      const link = pos.chapterUrl
+        ? `<a href="${esc(pos.chapterUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(pos.chapterName)}">${esc(pos.chapterName)}</a>`
+        : `<span>${esc(pos.chapterName)}</span>`;
+
+      if (!pos.history.length) {
+        const body = pos.startingComment
+          ? `<div class="history-comment-block is-last">${esc(pos.startingComment)}</div>`
+          : `<div class="move-comment" style="color:var(--text-muted)">Starting position (move 1).</div>`;
+        return `<div class="card history-card"><div class="card-header"><span>Previous moves</span>${link}</div><div class="card-content">${body}</div></div>`;
+      }
+
+      const parts = [];
+      if (pos.startingComment) parts.push(`<div class="history-comment-block">${esc(pos.startingComment)}</div>`);
+
+      let inline = [];
+      const flush = () => {
+        if (inline.length) {
+          parts.push(`<div class="history-line">${inline.join('')}</div>`);
+          inline = [];
+        }
+      };
+
+      const lastIdx = pos.history.length - 1;
+      let lastShown = '';
+
+      pos.history.forEach((m, i) => {
+        const isLast = i === lastIdx;
+        const prev = i > 0 ? pos.history[i - 1] : null;
+        if (m.turn === 'white') inline.push(`<span class="history-num">${m.moveNumber}.</span>`);
+        else if (!prev || prev.comment) inline.push(`<span class="history-num">${m.moveNumber}…</span>`);
+
+        inline.push(`<span class="history-san${isLast ? ' is-last' : ''}">${esc(m.san)}${esc(formatNags(m.nags))}</span>`);
+        if (m.comment) {
+          flush();
+          parts.push(`<div class="history-comment-block${isLast ? ' is-last' : ''}">${esc(m.comment)}</div>`);
+          if (isLast) lastShown = m.comment.trim().toLowerCase();
+        }
+      });
+      flush();
+
+      for (const extra of pos.positionComments) {
+        if (extra.trim().toLowerCase() !== lastShown && extra !== pos.startingComment) {
+          parts.push(`<div class="history-comment-block is-last">${esc(extra)}</div>`);
+        }
+      }
+
+      return `
+        <div class="card history-card">
+          <div class="card-header"><span>Previous moves</span>${link}</div>
+          <div class="card-content"><div class="history-list">${parts.join('')}</div></div>
+        </div>
+      `;
+    }
+
+    function renderPanel() {
+      if (state.study) {
+        dom.studyMeta.style.display = 'flex';
+        dom.studyTitle.textContent = state.study.studyName;
+        dom.studyTitle.title = state.study.studyName;
+        dom.progress.textContent = state.deck.length ? `${state.deckIndex + 1} / ${state.deck.length}` : '0 positions';
+      } else {
+        dom.studyMeta.style.display = 'none';
+      }
+
+      const pos = currentPosition();
+      const showSimpleState = (html) => {
+        dom.statusBox.style.display = 'flex';
+        dom.statusBox.innerHTML = html;
+        dom.actionsRow.style.display = 'none';
+        dom.panelBody.innerHTML = '';
+      };
+
+      if (state.loading) return showSimpleState('<div class="turn-banner">Loading study from Lichess…</div>');
+      if (state.error) return showSimpleState(`<div class="error-banner">${esc(state.error)}</div>`);
+      if (!state.study) return showSimpleState('<div class="turn-banner">Paste a public Lichess study link above to start training.</div>');
+      if (!pos) return showSimpleState('<div class="turn-banner state-info">No positions match the current max depth filter.</div>');
+
+      const total = pos.correctMoves.length;
+      const found = state.foundUcis.size;
+      let statusHtml = '';
+
+      if (state.feedback.kind !== 'idle') {
+        statusHtml += `<div class="turn-banner state-${state.feedback.kind}"><span>${esc(state.feedback.text)}</span></div>`;
+      } else if (total > 1) {
+        statusHtml += `<div class="turn-banner state-multi"><span>Find all ${total} moves (${found}/${total})</span></div>`;
+      }
+
+      if (total > 1 && (found > 0 || (state.feedback.kind !== 'idle' && !state.solved))) {
+        const prefix = state.feedback.kind !== 'idle' && !state.solved
+          ? `<span class="control-label" style="align-self:center;margin-right:4px">Find all ${total} (${found}/${total}):</span>`
+          : '';
+        const chips = pos.correctMoves
+          .filter((cm) => state.foundUcis.has(cm.uci))
+          .map((cm) => `<span class="found-chip">✓ ${esc(cm.san)}${esc(formatNags(cm.nags))}</span>`)
+          .join('');
+        statusHtml += `<div class="found-moves">${prefix}${chips}</div>`;
+      }
+
+      dom.statusBox.innerHTML = statusHtml;
+      dom.statusBox.style.display = statusHtml ? 'flex' : 'none';
+      dom.actionsRow.style.display = 'flex';
+      dom.actionsRow.style.marginTop = statusHtml ? '10px' : '0';
+      dom.showBtn.textContent = total > 1 ? 'Show correct moves' : 'Show correct move';
+      dom.showBtn.disabled = state.showSolution || state.solved;
+      dom.nextBtn.style.display = state.showSolution || state.solved ? 'inline-flex' : 'none';
+
+      const cards = [];
+      if (state.showSolution) {
+        const prefix = pos.turn === 'white' ? `${pos.minMoveNumber}. ` : `${pos.minMoveNumber}... `;
+        const items = pos.correctMoves.map((cm) => `
+          <div class="solution-item">
+            <div class="solution-move-line">
+              <span>${esc(prefix + cm.san + formatNags(cm.nags))}</span>
+              ${state.foundUcis.has(cm.uci) ? '<span class="solution-badge">Found</span>' : ''}
+            </div>
+            ${cm.comments.length ? `<div class="move-comment">${esc(cm.comments.join('\n\n'))}</div>` : ''}
+          </div>
+        `).join('');
+        cards.push(`
+          <div class="card solution-card">
+            <div class="card-header"><span>${total > 1 ? `Correct moves (${total})` : 'Correct move'}</span></div>
+            <div class="card-content">${items}</div>
+          </div>
+        `);
+      }
+      if (state.showHistory) cards.push(renderHistoryCard(pos));
+      dom.panelBody.innerHTML = cards.join('');
+    }
+
+    // =========================================================================
+    // 7. Events & Boot
+    // =========================================================================
+    dom.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      loadStudy(dom.urlInput.value, 'check-update');
+    });
+
+    dom.studyList.addEventListener('click', async (e) => {
+      const removeBtn = e.target.closest('.study-item-remove');
+      if (removeBtn) {
+        const id = removeBtn.dataset.remove;
+        await deleteStudyEntry(id);
+        state.studies = state.studies.filter((s) => s.studyId !== id);
+        renderStudyList();
+        return;
+      }
+      const item = e.target.closest('.study-item');
+      if (!item) return;
+      const found = state.studies.find((s) => s.studyId === item.dataset.id);
+      if (found) {
+        dom.urlInput.value = found.url;
+        loadStudy(found.url, 'prefer-cache');
+      }
+    });
+
+    dom.depthInput.addEventListener('input', () => {
+      const raw = dom.depthInput.value.trim();
+      if (!raw) {
+        state.maxDepth = null;
+        localStorage.removeItem(STORAGE_DEPTH_KEY);
+      } else {
+        const num = Number.parseInt(raw, 10);
+        if (!Number.isFinite(num) || num <= 0) return;
+        state.maxDepth = num;
+        localStorage.setItem(STORAGE_DEPTH_KEY, String(num));
+      }
+      rebuildDeck();
+    });
+
+    dom.showBtn.addEventListener('click', revealSolution);
+    dom.nextBtn.addEventListener('click', advancePosition);
+
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape' && state.promoOverlay) {
+        removePromotionOverlay();
+        const pos = currentPosition();
+        if (pos && !state.solved) syncBoard(pos, true);
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') && (state.showSolution || state.solved)) {
+        e.preventDefault();
+        advancePosition();
+      }
+    });
+
+    // Restore max depth & boot studies
+    const savedDepth = Number.parseInt(localStorage.getItem(STORAGE_DEPTH_KEY) || '', 10);
+    if (Number.isFinite(savedDepth) && savedDepth > 0) {
+      state.maxDepth = savedDepth;
+      dom.depthInput.value = String(savedDepth);
+    }
+
+    renderPanel();
+    state.studies = await loadAllStudies();
+    renderStudyList();
+
+    const paramStudy = new URLSearchParams(window.location.search).get('study');
+    const initialUrl = paramStudy || localStorage.getItem(STORAGE_URL_KEY) || state.studies[0]?.url || '';
+    if (initialUrl) {
+      dom.urlInput.value = initialUrl;
+      await loadStudy(initialUrl, 'prefer-cache');
+    }
+  </script>
+</body>
+</html>
