@@ -177,7 +177,17 @@
       transition: border-color 0.15s ease;
     }
     .study-input { flex: 1; min-width: 0; padding: 7px 10px; }
-    .depth-input { width: 110px; padding: 6px 8px; }
+    .depth-input {
+      width: 52px;
+      padding: 6px 6px;
+      text-align: center;
+      -moz-appearance: textfield;
+    }
+    .depth-input::-webkit-inner-spin-button,
+    .depth-input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
     .study-input:focus, .depth-input:focus { border-color: var(--lichess-blue); }
     .study-input::placeholder { color: var(--text-muted); }
 
@@ -316,6 +326,18 @@
       color: var(--text-muted);
       white-space: nowrap;
     }
+    .history-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .btn-nav {
+      min-width: 34px;
+      padding: 5px 10px;
+      font-size: 14px;
+      line-height: 1.2;
+    }
 
     /* Status & Actions */
     .status-box { display: flex; flex-direction: column; gap: 8px; }
@@ -443,7 +465,8 @@
     .history-list { display: flex; flex-direction: column; gap: 6px; }
     .history-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; line-height: 1.5; }
     .history-num { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-    .history-san { font-weight: 600; color: var(--text-primary); padding: 1px 4px; border-radius: 2px; }
+    .history-san { font-weight: 600; color: var(--text-primary); padding: 1px 4px; border-radius: 2px; cursor: pointer; }
+    .history-san:hover { background: rgba(255, 255, 255, 0.08); }
     .history-san.is-last { background: rgba(155, 199, 0, 0.24); color: #fff; }
     .history-comment-block {
       width: 100%;
@@ -464,9 +487,15 @@
     }
 
     @media (max-width: 900px) {
-      .trainer-shell { padding: 0 0 16px; align-items: flex-start; }
-      .trainer-layout { flex-direction: column; align-items: stretch; gap: 10px; }
-      .board-col { width: 100%; }
+      .trainer-shell { padding: 0; align-items: flex-start; }
+      .trainer-layout { flex-direction: column; align-items: stretch; gap: 10px; padding-bottom: 16px; }
+      .board-col {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        width: 100%;
+        background: var(--bg-page);
+      }
       .board-stage {
         width: 100%;
         height: auto;
@@ -498,7 +527,7 @@
       <aside class="panel">
         <div class="panel-section">
           <form class="study-form" id="study-form">
-            <input id="study-url" class="study-input" type="text" placeholder="https://lichess.org/study/14bEfIUn" autocomplete="off" spellcheck="false" />
+            <input id="study-url" class="study-input" type="text" placeholder="Link to Lichess study or chapter" autocomplete="off" spellcheck="false" />
             <button id="load-btn" class="btn btn-secondary" type="submit">Load</button>
           </form>
           <div class="study-list" id="study-list"></div>
@@ -511,7 +540,11 @@
         <div class="panel-section">
           <div class="control-group">
             <label class="control-label" for="max-depth">Max depth</label>
-            <input id="max-depth" class="depth-input" type="number" min="1" max="200" placeholder="All moves" />
+            <input id="max-depth" class="depth-input" type="number" min="1" max="99" placeholder="All" />
+            <div class="history-nav" role="group" aria-label="Navigate previous moves">
+              <button id="prev-move-btn" class="btn btn-secondary btn-nav" type="button" title="Previous move (←)" aria-label="Previous move" disabled>&lt;</button>
+              <button id="next-move-btn" class="btn btn-secondary btn-nav" type="button" title="Next move (→)" aria-label="Next move" disabled>&gt;</button>
+            </div>
           </div>
         </div>
 
@@ -590,6 +623,7 @@
       showHistory: false,
       showSolution: false,
       solved: false,
+      viewPly: 0,
       feedback: { kind: 'idle', text: '' },
       wrongArrow: null,
       stuckTimer: null,
@@ -609,6 +643,8 @@
       studyTitle: document.getElementById('study-title'),
       progress: document.getElementById('progress-pill'),
       depthInput: document.getElementById('max-depth'),
+      prevMoveBtn: document.getElementById('prev-move-btn'),
+      nextMoveBtn: document.getElementById('next-move-btn'),
       statusBox: document.getElementById('status-box'),
       actionsRow: document.getElementById('actions-row'),
       showBtn: document.getElementById('show-btn'),
@@ -747,22 +783,43 @@
     // =========================================================================
     // 3. Lichess Study Fetch, PGN Parser & Deduplicator
     // =========================================================================
-    function extractStudyId(input) {
+    function parseStudyTarget(input) {
       const trimmed = (input || '').trim();
-      if (/^[a-zA-Z0-9]{8}$/.test(trimmed)) return trimmed;
-      const match = trimmed.match(/(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([a-zA-Z0-9]{8})(?:\/|\?|#|$)/i);
-      return match ? match[1] : null;
+      const shortMatch = trimmed.match(/^([a-zA-Z0-9]{8})(?:\/([a-zA-Z0-9]{8}))?$/);
+      if (shortMatch) {
+        const studyId = shortMatch[1];
+        const chapterId = shortMatch[2] || null;
+        return {
+          key: chapterId ? `${studyId}/${chapterId}` : studyId,
+          studyId,
+          chapterId,
+          url: chapterId ? `https://lichess.org/study/${studyId}/${chapterId}` : `https://lichess.org/study/${studyId}`,
+        };
+      }
+      const urlMatch = trimmed.match(/(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([a-zA-Z0-9]{8})(?:\/([a-zA-Z0-9]{8}))?(?:\/|\?|#|$)/i);
+      if (!urlMatch) return null;
+      const studyId = urlMatch[1];
+      const chapterId = urlMatch[2] || null;
+      return {
+        key: chapterId ? `${studyId}/${chapterId}` : studyId,
+        studyId,
+        chapterId,
+        url: chapterId ? `https://lichess.org/study/${studyId}/${chapterId}` : `https://lichess.org/study/${studyId}`,
+      };
     }
 
-    async function fetchStudyPgn(studyId, ifModifiedSince) {
-      const url = `https://lichess.org/api/study/${encodeURIComponent(studyId)}.pgn?comments=true&variations=true&clocks=false&source=true&orientation=true`;
+    async function fetchStudyPgn(target, ifModifiedSince) {
+      const path = target.chapterId
+        ? `${encodeURIComponent(target.studyId)}/${encodeURIComponent(target.chapterId)}`
+        : encodeURIComponent(target.studyId);
+      const url = `https://lichess.org/api/study/${path}.pgn?comments=true&variations=true&clocks=false&source=true&orientation=true`;
       const headers = ifModifiedSince ? { 'If-Modified-Since': ifModifiedSince } : {};
       const res = await fetch(url, { headers, cache: 'no-store' });
 
       if (res.status === 304) return { status: 'not-modified' };
-      if (res.status === 404) throw new Error('Study not found or private. Make sure the Lichess study is public.');
+      if (res.status === 404) throw new Error('Study or chapter not found or private. Make sure the Lichess study is public.');
       if (res.status === 429) throw new Error('Lichess rate limit reached. Wait a moment and try again.');
-      if (!res.ok) throw new Error(`Failed to fetch study from Lichess (HTTP ${res.status}).`);
+      if (!res.ok) throw new Error(`Failed to fetch from Lichess (HTTP ${res.status}).`);
 
       const pgn = await res.text();
       if (!pgn.trim()) throw new Error('Study PGN is empty.');
@@ -824,18 +881,34 @@
       return [orig, dest];
     }
 
-    function parseStudyPgn(studyId, pgn) {
+    function parseStudyPgn(target, pgn) {
       const games = parsePgn(pgn);
-      let studyName = `Study ${studyId}`;
+      let studyName = target.chapterId ? `Chapter ${target.chapterId}` : `Study ${target.studyId}`;
+      let rawStudyName = null;
+      let rawChapterName = null;
       let whiteCount = 0;
       let blackCount = 0;
       for (const game of games) {
-        const sName = game.headers.get('StudyName');
-        if (sName && studyName === `Study ${studyId}`) studyName = sName;
+        if (!rawStudyName) rawStudyName = game.headers.get('StudyName') || null;
+        if (!rawChapterName) rawChapterName = game.headers.get('ChapterName') || null;
         if (game.headers.get('Orientation')?.toLowerCase() === 'black') blackCount++;
         else whiteCount++;
       }
-      return { studyId, studyName, defaultColor: blackCount > whiteCount ? 'black' : 'white', games };
+      if (target.chapterId) {
+        if (rawChapterName && rawStudyName) studyName = `${rawChapterName} — ${rawStudyName}`;
+        else if (rawChapterName) studyName = rawChapterName;
+        else if (games[0]?.headers.get('Event')) studyName = games[0].headers.get('Event');
+        else if (rawStudyName) studyName = rawStudyName;
+      } else if (rawStudyName) {
+        studyName = rawStudyName;
+      }
+      return {
+        studyId: target.key,
+        url: target.url,
+        studyName,
+        defaultColor: blackCount > whiteCount ? 'black' : 'white',
+        games,
+      };
     }
 
     function scoreHistory(history, startingComment) {
@@ -893,6 +966,8 @@
         b = {
           id: epdKey,
           fen: makeFen(pos.toSetup()),
+          startFen: meta.startFen,
+          startShapes: meta.startShapes,
           turn: pos.turn,
           minMoveNumber: pos.fullmoves,
           lastMove,
@@ -913,6 +988,8 @@
             history: histCopy,
             historyScore: histScore,
             fen: makeFen(pos.toSetup()),
+            startFen: meta.startFen,
+            startShapes: meta.startShapes,
             lastMove,
             chapterName: meta.chapterName,
             chapterUrl: meta.chapterUrl,
@@ -950,11 +1027,14 @@
         const startRes = startingPosition(game.headers);
         if (startRes.isErr) continue;
 
+        const gameStartParsed = parseRawComments(game.comments);
         const meta = {
           color: game.headers.get('Orientation')?.toLowerCase() === 'black' ? 'black' : 'white',
           chapterName: game.headers.get('ChapterName') || game.headers.get('Event') || 'Chapter',
           chapterUrl: game.headers.get('ChapterURL'),
-          gameStartComment: parseRawComments(game.comments).text,
+          gameStartComment: gameStartParsed.text,
+          startFen: makeFen(startRes.value.toSetup()),
+          startShapes: gameStartParsed.shapes,
         };
 
         const walkNode = (node, pos, history, ply) => {
@@ -974,6 +1054,7 @@
               san: item.san,
               from: item.arrow[0],
               to: item.arrow[1],
+              fen: makeFen(item.nextPos.toSetup()),
               nags: item.nags,
               comment: item.commentText,
               shapes: item.shapes,
@@ -1115,6 +1196,65 @@
       updateAutoShapes(pos);
     }
 
+    function syncBoardAtViewPly(pos) {
+      if (state.viewPly >= pos.history.length) {
+        syncBoard(pos, !state.solved);
+        return;
+      }
+      const h = state.viewPly > 0 ? pos.history[state.viewPly - 1] : null;
+      const fen = h ? h.fen : pos.startFen;
+      const chess = parseChess(fen);
+      if (!chess) return;
+      cg.set({
+        fen,
+        orientation: pos.turn,
+        turnColor: chess.turn,
+        check: chess.isCheck() ? chess.turn : false,
+        lastMove: h ? [h.from, h.to] : undefined,
+        movable: {
+          free: false,
+          color: undefined,
+          dests: new Map(),
+          showDests: true,
+          rookCastle: true,
+        },
+      });
+      cg.setAutoShapes(h ? (h.shapes || []) : (pos.startShapes || []));
+    }
+
+    function updateHistoryNavButtons(pos) {
+      dom.prevMoveBtn.disabled = !pos || state.viewPly <= 0;
+      dom.nextMoveBtn.disabled = !pos || state.viewPly >= pos.history.length;
+    }
+
+    function goToHistoryPly(targetPly) {
+      const pos = currentPosition();
+      if (!pos) return;
+      const clamped = Math.max(0, Math.min(pos.history.length, targetPly));
+      if (clamped === state.viewPly) return;
+
+      clearTimeout(state.transitionTimer);
+      clearTimeout(state.wrongArrowTimer);
+      state.transitionTimer = state.wrongArrowTimer = null;
+      state.wrongArrow = null;
+      removePromotionOverlay();
+
+      state.viewPly = clamped;
+      if (!state.showHistory) {
+        state.showHistory = true;
+        clearTimeout(state.stuckTimer);
+        state.stuckTimer = null;
+      }
+      syncBoardAtViewPly(pos);
+      renderPanel();
+    }
+
+    function stepHistory(delta) {
+      const pos = currentPosition();
+      if (!pos) return;
+      goToHistoryPly(state.viewPly + delta);
+    }
+
     function removePromotionOverlay() {
       if (state.promoOverlay) {
         state.promoOverlay.remove();
@@ -1188,6 +1328,7 @@
       state.showHistory = false;
       state.showSolution = false;
       state.solved = false;
+      state.viewPly = pos.history.length;
       state.wrongArrow = null;
       state.feedback = initialFeedback || { kind: 'idle', text: '' };
       syncBoard(pos, true);
@@ -1204,6 +1345,7 @@
 
       if (!state.deck.length) {
         state.token++;
+        state.viewPly = 0;
         cg.set({
           fen: 'start',
           orientation: state.study.defaultColor,
@@ -1239,7 +1381,7 @@
 
     function handleBoardMove(orig, dest) {
       const pos = currentPosition();
-      if (!pos || state.solved) return;
+      if (!pos || state.solved || state.viewPly < pos.history.length) return;
       if (isPromotionMove(pos.fen, orig, dest)) {
         openPromotionPicker(pos, orig, dest);
       } else {
@@ -1269,7 +1411,7 @@
         state.wrongArrowTimer = setTimeout(() => {
           if (token !== state.token) return;
           state.wrongArrow = null;
-          updateAutoShapes(pos);
+          if (state.viewPly === pos.history.length) updateAutoShapes(pos);
         }, 750);
         return;
       }
@@ -1333,24 +1475,31 @@
       state.showHistory = true;
       clearTimeout(state.stuckTimer);
       state.stuckTimer = null;
-      updateAutoShapes(pos);
+      if (state.viewPly < pos.history.length) {
+        state.viewPly = pos.history.length;
+        syncBoard(pos, !state.solved);
+      } else {
+        updateAutoShapes(pos);
+      }
       renderPanel();
     }
 
     async function loadStudy(rawInput, mode) {
-      const studyId = extractStudyId(rawInput);
-      if (!studyId) {
-        state.error = 'Enter a valid public Lichess study link (e.g. https://lichess.org/study/14bEfIUn).';
+      const effectiveInput = (rawInput || '').trim() || (mode === 'check-update' && state.study?.url ? state.study.url : '');
+      const target = parseStudyTarget(effectiveInput);
+      if (!target) {
+        state.error = 'Enter a valid public Lichess study or chapter link (e.g. https://lichess.org/study/14bEfIUn).';
         return renderPanel();
       }
 
-      const url = `https://lichess.org/study/${studyId}`;
+      const studyId = target.key;
+      const url = target.url;
       const cached = state.studies.find((s) => s.studyId === studyId);
 
       if (mode === 'prefer-cache' && cached?.pgn) {
         state.error = null;
         if (state.study?.studyId === studyId) return;
-        activateStudy(parseStudyPgn(studyId, cached.pgn), url);
+        activateStudy(parseStudyPgn(target, cached.pgn), url);
         return;
       }
 
@@ -1367,22 +1516,23 @@
       }
 
       try {
-        const result = await fetchStudyPgn(studyId, mode === 'check-update' && cached?.pgn ? cached.lastModified : null);
+        const result = await fetchStudyPgn(target, mode === 'check-update' && cached?.pgn ? cached.lastModified : null);
         state.loading = false;
         dom.loadBtn.disabled = false;
         dom.loadBtn.textContent = 'Load';
 
         if (result.status === 'not-modified' && cached?.pgn) {
+          dom.urlInput.value = '';
           if (state.study?.studyId === studyId) {
             state.feedback = { kind: 'info', text: 'Cached study is already up to date.' };
             renderPanel();
           } else {
-            activateStudy(parseStudyPgn(studyId, cached.pgn), url, { kind: 'info', text: 'Loaded from cache (up to date).' });
+            activateStudy(parseStudyPgn(target, cached.pgn), url, { kind: 'info', text: 'Loaded from cache (up to date).' });
           }
           return;
         }
 
-        const parsed = parseStudyPgn(studyId, result.pgn);
+        const parsed = parseStudyPgn(target, result.pgn);
         const entry = {
           studyId,
           url,
@@ -1397,6 +1547,7 @@
         if (idx >= 0) state.studies[idx] = entry;
         else state.studies.push(entry);
 
+        dom.urlInput.value = '';
         activateStudy(parsed, url, cached?.pgn ? { kind: 'info', text: 'Study updated from Lichess.' } : undefined);
       } catch (err) {
         state.loading = false;
@@ -1473,7 +1624,9 @@
       }
 
       const parts = [];
-      if (pos.startingComment) parts.push(`<div class="history-comment-block">${esc(pos.startingComment)}</div>`);
+      if (pos.startingComment) {
+        parts.push(`<div class="history-comment-block${state.viewPly === 0 ? ' is-last' : ''}">${esc(pos.startingComment)}</div>`);
+      }
 
       let inline = [];
       const flush = () => {
@@ -1483,27 +1636,28 @@
         }
       };
 
-      const lastIdx = pos.history.length - 1;
+      const activeIdx = state.viewPly - 1;
+      const atEnd = state.viewPly === pos.history.length;
       let lastShown = '';
 
       pos.history.forEach((m, i) => {
-        const isLast = i === lastIdx;
+        const isActive = i === activeIdx;
         const prev = i > 0 ? pos.history[i - 1] : null;
         if (m.turn === 'white') inline.push(`<span class="history-num">${m.moveNumber}.</span>`);
         else if (!prev || prev.comment) inline.push(`<span class="history-num">${m.moveNumber}…</span>`);
 
-        inline.push(`<span class="history-san${isLast ? ' is-last' : ''}">${esc(m.san)}${esc(formatNags(m.nags))}</span>`);
+        inline.push(`<span class="history-san${isActive ? ' is-last' : ''}" data-ply="${i + 1}">${esc(m.san)}${esc(formatNags(m.nags))}</span>`);
         if (m.comment) {
           flush();
-          parts.push(`<div class="history-comment-block${isLast ? ' is-last' : ''}">${esc(m.comment)}</div>`);
-          if (isLast) lastShown = m.comment.trim().toLowerCase();
+          parts.push(`<div class="history-comment-block${isActive ? ' is-last' : ''}">${esc(m.comment)}</div>`);
+          if (i === pos.history.length - 1) lastShown = m.comment.trim().toLowerCase();
         }
       });
       flush();
 
       for (const extra of pos.positionComments) {
         if (extra.trim().toLowerCase() !== lastShown && extra !== pos.startingComment) {
-          parts.push(`<div class="history-comment-block is-last">${esc(extra)}</div>`);
+          parts.push(`<div class="history-comment-block${atEnd ? ' is-last' : ''}">${esc(extra)}</div>`);
         }
       }
 
@@ -1527,16 +1681,24 @@
 
       const pos = currentPosition();
       const showSimpleState = (html) => {
+        updateHistoryNavButtons(null);
         dom.statusBox.style.display = 'flex';
         dom.statusBox.innerHTML = html;
         dom.actionsRow.style.display = 'none';
         dom.panelBody.innerHTML = '';
       };
 
-      if (state.loading) return showSimpleState('<div class="turn-banner">Loading study from Lichess…</div>');
+      if (state.loading) return showSimpleState('<div class="turn-banner">Loading from Lichess…</div>');
       if (state.error) return showSimpleState(`<div class="error-banner">${esc(state.error)}</div>`);
-      if (!state.study) return showSimpleState('<div class="turn-banner">Paste a public Lichess study link above to start training.</div>');
-      if (!pos) return showSimpleState('<div class="turn-banner state-info">No positions match the current max depth filter.</div>');
+      if (!state.study) return showSimpleState('<div class="turn-banner">Paste a public Lichess study or chapter link above to start training.</div>');
+      if (!pos) {
+        const msg = state.maxDepth !== null
+          ? 'No positions match the current max depth filter.'
+          : 'No trainable positions found in this study or chapter.';
+        return showSimpleState(`<div class="turn-banner state-info">${msg}</div>`);
+      }
+
+      updateHistoryNavButtons(pos);
 
       const total = pos.correctMoves.length;
       const found = state.foundUcis.size;
@@ -1611,7 +1773,6 @@
       if (!item) return;
       const found = state.studies.find((s) => s.studyId === item.dataset.id);
       if (found) {
-        dom.urlInput.value = found.url;
         loadStudy(found.url, 'prefer-cache');
       }
     });
@@ -1622,12 +1783,26 @@
         state.maxDepth = null;
         localStorage.removeItem(STORAGE_DEPTH_KEY);
       } else {
-        const num = Number.parseInt(raw, 10);
+        let num = Number.parseInt(raw, 10);
         if (!Number.isFinite(num) || num <= 0) return;
+        if (num > 99) {
+          num = 99;
+          dom.depthInput.value = '99';
+        }
         state.maxDepth = num;
         localStorage.setItem(STORAGE_DEPTH_KEY, String(num));
       }
       rebuildDeck();
+    });
+
+    dom.prevMoveBtn.addEventListener('click', () => stepHistory(-1));
+    dom.nextMoveBtn.addEventListener('click', () => stepHistory(1));
+
+    dom.panelBody.addEventListener('click', (e) => {
+      const san = e.target.closest('.history-san[data-ply]');
+      if (!san) return;
+      const ply = Number.parseInt(san.dataset.ply, 10);
+      if (Number.isFinite(ply)) goToHistoryPly(ply);
     });
 
     dom.showBtn.addEventListener('click', revealSolution);
@@ -1642,7 +1817,17 @@
         if (pos && !state.solved) syncBoard(pos, true);
         return;
       }
-      if ((e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') && (state.showSolution || state.solved)) {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepHistory(-1);
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepHistory(1);
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && (state.showSolution || state.solved)) {
         e.preventDefault();
         advancePosition();
       }
@@ -1651,8 +1836,8 @@
     // Restore max depth & boot studies
     const savedDepth = Number.parseInt(localStorage.getItem(STORAGE_DEPTH_KEY) || '', 10);
     if (Number.isFinite(savedDepth) && savedDepth > 0) {
-      state.maxDepth = savedDepth;
-      dom.depthInput.value = String(savedDepth);
+      state.maxDepth = Math.min(savedDepth, 99);
+      dom.depthInput.value = String(state.maxDepth);
     }
 
     renderPanel();
@@ -1662,7 +1847,6 @@
     const paramStudy = new URLSearchParams(window.location.search).get('study');
     const initialUrl = paramStudy || localStorage.getItem(STORAGE_URL_KEY) || state.studies[0]?.url || '';
     if (initialUrl) {
-      dom.urlInput.value = initialUrl;
       await loadStudy(initialUrl, 'prefer-cache');
     }
   </script>
